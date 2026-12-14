@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR-Karten erstellen</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--bg:#15122b;--fg:#f6f1ff;--mut:#a79fc9;--acc:#ffd23f;--line:#352f63;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'Bricolage Grotesque',system-ui,sans-serif;padding:20px}
+.wrap{max-width:720px;margin:0 auto}
+h1{font-weight:800;margin:8px 0}
+p{color:var(--mut);line-height:1.4}
+input{width:100%;font:inherit;background:transparent;color:var(--fg);border:2px solid var(--line);border-radius:14px;padding:12px}
+textarea{width:100%;min-height:160px;font:inherit;background:transparent;color:var(--fg);border:2px solid var(--line);border-radius:14px;padding:14px}
+.row{display:flex;gap:10px;margin:12px 0;flex-wrap:wrap}
+button{font:inherit;font-weight:800;border-radius:14px;border:2px solid var(--acc);background:var(--acc);color:#15122b;padding:12px 18px}
+button.ghost{background:transparent;color:var(--fg);border-color:var(--line)}
+#cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0;margin-top:20px}
+.card{background:#fff;color:#000;border:1px dashed #999;aspect-ratio:1;padding:14px;display:flex;align-items:center;justify-content:center}
+.card svg{width:100%;height:100%}
+#msg{color:var(--acc)}
+@media print{
+  body{background:#fff;padding:0}
+  .wrap>*:not(#cards){display:none}
+  #cards{margin:0;grid-template-columns:repeat(3,1fr)}
+  .card{break-inside:avoid;width:63mm;height:63mm;aspect-ratio:auto}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>QR-Karten erstellen</h1>
+  <p>Spotify-Links einfügen, einen pro Zeile (Teilen → Link kopieren). Die Karten enthalten nur den QR-Code, keinen Titel.</p>
+  <textarea id="in" placeholder="https://open.spotify.com/track/..."></textarea>
+  <p>Adresse deiner Scan-Seite (die QR-Codes öffnen dann direkt diese Seite, auch mit der normalen Kamera-App):</p>
+  <input id="base" value="https://hansiilein.github.io/Musikbox/">
+  <div class="row">
+    <button id="go">Karten erstellen</button>
+    <button id="pdf">PDF herunterladen</button>
+    <button id="png" class="ghost">Als Bild (PNG)</button>
+    <button id="print" class="ghost">Drucken</button>
+  </div>
+  <p id="msg"></p>
+  <div id="cards"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+$('go').onclick = () => {
+  const ids = [], bad = [];
+  $('in').value.split('\n').map(s => s.trim()).filter(Boolean).forEach(line => {
+    const m = line.match(/track[\/:]([A-Za-z0-9]{22})/);
+    m ? ids.push(m[1]) : bad.push(line);
+  });
+  $('cards').innerHTML = ''; IDS = ids;
+  ids.forEach(id => {
+    const qr = qrcode(0, 'M');
+    qr.addData(link(id));
+    qr.make();
+    const d = document.createElement('div');
+    d.className = 'card';
+    d.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+    $('cards').appendChild(d);
+  });
+  $('msg').textContent = ids.length + ' Karten erstellt.' + (bad.length ? ' Kein Song-Link erkannt in ' + bad.length + ' Zeile(n) (Playlists und Alben gehen nicht).' : '');
+};
+let IDS = [];
+function link(id) {
+  const b = $('base').value.trim();
+  return b ? b + (b.includes('?') ? '&' : '?') + 't=' + id : 'https://open.spotify.com/track/' + id;
+}
+function qrCanvas(id, px) {
+  const qr = qrcode(0, 'M'); qr.addData(link(id)); qr.make();
+  const n = qr.getModuleCount(), q = 4, cell = Math.floor(px / (n + 2 * q)), size = cell * (n + 2 * q);
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, size, size); x.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) x.fillRect((k + q) * cell, (r + q) * cell, cell, cell);
+  return c;
+}
+function need() { if (!IDS.length) { $('msg').textContent = 'Erst Karten erstellen.'; return false; } return true; }
+function save(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('pdf').onclick = () => {
+  if (!need()) return;
+  const doc = new jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+  IDS.forEach((id, i) => {
+    if (i && i % 12 === 0) doc.addPage();
+    const col = i % 3, row = Math.floor((i % 12) / 3), x = 15 + col * 60, y = 28 + row * 60;
+    doc.setDrawColor(150); doc.setLineDashPattern([1, 1], 0); doc.rect(x, y, 60, 60);
+    doc.addImage(qrCanvas(id, 500).toDataURL('image/png'), 'PNG', x + 5, y + 5, 50, 50);
+  });
+  save(doc.output('blob'), 'karten.pdf');
+};
+$('png').onclick = () => {
+  if (!need()) return;
+  const cols = 3, S = 400, rows = Math.ceil(IDS.length / cols);
+  const c = document.createElement('canvas'); c.width = cols * S; c.height = rows * S;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  IDS.forEach((id, i) => {
+    const px = (i % cols) * S, py = Math.floor(i / cols) * S;
+    x.drawImage(qrCanvas(id, S - 40), px + 20, py + 20);
+    x.strokeStyle = '#999'; x.setLineDash([4, 4]); x.strokeRect(px + .5, py + .5, S - 1, S - 1);
+  });
+  c.toBlob(b => save(b, 'karten.png'));
+};
+$('print').onclick = () => window.print();
+</script>
+</body>
+</html>
